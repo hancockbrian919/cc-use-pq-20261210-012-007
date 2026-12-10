@@ -1,5 +1,6 @@
 import { holders, indexed } from './network.js';
 import { overview, restrictions } from './status.js';
+import { supportLive, supportStatus } from './support.js';
 import { member } from '../repair/rules.js';
 
 function weight(spot) {
@@ -13,12 +14,28 @@ export function agenda(state,actor,day) {
       blockers:row.blockers.map(item => item.id),
     }));
   const toCheck = Object.values(state.cases).filter(row => row.phase !== 'closed'
-    && indexed[row.reach].village === village).map(work => ({
-    case:work.id,name:indexed[work.reach].name,phase:work.phase,
-    remaining:work.deadline === null ? null : work.deadline-day,
-    current:work.caretaker === actor && work.phase === 'assigned',
-    obstructed:restrictions(state,work.reach).some(row => row.id !== work.id),
-  })).sort((a,b) => Number(b.current)-Number(a.current)
+    && (indexed[row.reach].village === village
+      || Object.values(state.supports ?? {}).some(link => link.case === row.id && supportLive(state,link)
+        && (link.hostActor === actor || link.supporter === actor)))).map(work => {
+    const delegated = Object.values(state.supports ?? {}).filter(row => row.case === work.id
+      && supportLive(state,row) && (row.hostActor === actor || row.supporter === actor));
+    const current = work.caretaker === actor && work.phase === 'assigned';
+    const assist = delegated.map(row => {
+      const status = supportStatus(state,row,day);
+      return { id:row.id, state:status.state,
+        canRepair:status.canRepair && row.supporter === actor };
+    });
+    const hold = assist.some(row => row.canRepair) ? true
+      : delegated.length ? false : current;
+    return {
+      case:work.id,name:indexed[work.reach].name,phase:work.phase,
+      remaining:work.deadline === null ? null : work.deadline-day,
+      current:hold,
+      obstructed:restrictions(state,work.reach).some(row => row.id !== work.id),
+      support:assist.length ? assist[0].id : null, supportState:assist[0]?.state ?? null,
+      own:indexed[work.reach].village === village,
+    };
+  }).sort((a,b) => Number(b.current)-Number(a.current)
     || (a.remaining ?? Infinity)-(b.remaining ?? Infinity) || a.case.localeCompare(b.case));
   return { day,village,actor,toVisit,toCheck };
 }

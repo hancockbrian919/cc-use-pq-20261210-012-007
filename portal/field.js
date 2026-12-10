@@ -1,13 +1,36 @@
-import { action, counts, entry, field, formAction, jump, node, notice, panel, quantity } from './widgets.js';
+import { action, counts, entry, field, formAction, jump, node, notice, panel, quantity, grid } from './widgets.js';
 import { facilityLog } from './field-check.js';
 import { agendaView } from './agenda-view.js';
 import { api, write } from './client.js';
 import { coverageTable, reportForm } from './observation.js';
 
+const supportLabels = { active:'支援有效', ended:'已结束', settled:'本趟已收口',
+  delivered:'本组已先交付', awaiting:'待镇岗复验', closed:'已恢复' };
+
+function supportTable(model) {
+  const current = model.supports.filter(row => row.live || row.currentRound === row.round);
+  if (!current.length) return '';
+  const head = current[0];
+  return panel(node('h2',{},'本次限时支援'),node('p',{},'本趟任务只办理 ' + head.scopeLabel
+    + '，' + head.reservedLabel + '由原负责组承担。'),
+    grid('本次限时支援', ['支援单','设施','案卷','原负责组','支援岗','期限','范围','保留事项','状态'],
+      current.map(row => [row.id,row.name,row.case,row.hostName,row.supporterName,
+        '第 ' + row.from + ' 至 ' + row.until + ' 日' + (row.state === 'active' ? ' · 余 ' + row.remaining + ' 日' : ''),
+        row.scopeLabel,row.reservedLabel,supportLabels[row.state] + ' · ' + row.reason])));
+}
+
+function stakeholders(model) {
+  const rows = model.supports.filter(row => row.live && (row.holders ?? []).length)
+    .flatMap(row => row.holders.map(item => [item.name,item.role,item.task]));
+  if (!rows.length) return '';
+  return panel(node('h2',{},'未办事项归属'),grid('借调未办事项',['岗位','角色','待办'],rows));
+}
+
 function repairs(model, send) {
   if (!model.work.length) return notice('本村没有在办案卷。');
   return model.work.map(row => {
-    const detail = node('p', {}, row.id + ' · ' + row.label + ' · ' + row.checklist);
+    const detail = node('p', {}, row.id + ' · ' + row.label + ' · ' + row.checklist
+      + (row.own ? '' : ' · 外村支援任务'));
     if (row.phase !== 'assigned' || !row.scope) return panel(node('h3', {},row.name),detail);
     const go = action('提交实修','submit');
     const form = node('form', {}, field('实修日',quantity('day',model.day,model.day,730)),
@@ -41,9 +64,11 @@ export async function showField(main, actor, signal) {
     title.textContent = result.village + ' · 村级日巡';
     version.textContent = result.name + ' · 现场第 ' + result.day + ' 日';
     shell.dataset.revision = String(result.revision);
-    content.replaceChildren(counts(result.totals), agendaView(result.agenda), panel(coverageTable(result.rows)),
+    content.replaceChildren(counts(result.totals), agendaView(result.agenda), supportTable(result),
+      panel(coverageTable(result.rows)),
       panel(node('h2',{}, '巡查登记'), reportForm(result,result.rows,result.actor,'daily',commit)),
-      panel(node('h2',{}, '田间维修'),repairs(result,commit)),facilityLog(result,signal));
+      panel(node('h2',{}, '田间维修'),repairs(result,commit)),facilityLog(result,signal),
+      stakeholders(result));
   }
 
   function failure(error) {

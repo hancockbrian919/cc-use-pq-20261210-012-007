@@ -1,5 +1,6 @@
 import { indexed, reaches } from './network.js';
 import { cadence, restrictions } from './status.js';
+import { supportStatus } from './support.js';
 
 function workload(record, day) {
   if (record.phase === 'closed') return 'resolved';
@@ -46,6 +47,12 @@ export function maintenance(state, day = state.day) {
     if (work.deadline < day) current.past++;
     owners.set(work.caretaker,current);
   }
+  const support = Object.values(state.supports ?? {}).map(row => {
+    const status = supportStatus(state,row,day);
+    return { id:row.id, case:row.case, reach:row.reach, host:row.hostActor, supporter:row.supporter,
+      from:row.from, until:row.until, state:status.state, reason:status.reason,
+      canRepair:status.canRepair };
+  });
   return { revision:state.revision, day, villages:summaryByVillage(state,day,cases,traced), reaches:traced,
-    maintainers:[...owners.values()] };
+    maintainers:[...owners.values()], support };
 }

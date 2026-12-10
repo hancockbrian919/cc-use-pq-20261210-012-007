@@ -19,6 +19,15 @@ function reachTable(data,village) {
     ]));
 }
 
+function supportPanel(data) {
+  if (!data.support.length) return null;
+  const labels = { active:'支援有效', ended:'已结束', settled:'本趟已收口',
+    delivered:'本组已先交付', awaiting:'待镇岗复验', closed:'已恢复' };
+  return panel(node('h2',{},'限时支援'),grid('借调与归属',['支援单','案卷','原负责组','支援岗','期限','状态','说明'],
+    data.support.map(row => [row.id,jump(row.case,'/case?id='+row.case),row.host,row.supporter,
+      '第 ' + row.from + ' 至 ' + row.until + ' 日',labels[row.state],row.reason])));
+}
+
 export async function show(main,signal) {
   const data = await load('coordination',signal);
   if (signal.aborted) return;
@@ -48,6 +57,6 @@ export async function show(main,signal) {
     } finally { trigger.disabled = false; }
   });
   main.replaceChildren(node('h1',{},'镇级管护协作'),node('p',{},'第 ' + data.day + ' 日 · 台账 ' + data.revision + ' 版'),
-    panel(villageSummary(data)),panel(ownership(data)),
+    panel(villageSummary(data)),panel(ownership(data)),supportPanel(data),
     panel(field('查看村',village),listing,trigger,visual),jump('返回月排和派工','/town'));
 }

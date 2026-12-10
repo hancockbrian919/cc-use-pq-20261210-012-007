@@ -86,6 +86,51 @@ test('并发修订只有一个成功，重放原回执而不重复创建案卷',
   assert.equal((await get('case?id=C0001')).body.events.length,1);
 }));
 
+test('限时支援经 HTTP 办理，支援单与凭据归属可回读',async () => app(async ({ get,write }) => {
+  assert.equal((await write('support-open',report)).code,201);
+  const assigned = await write('support-assign',{ revision:1,day:0,action:'assign',actor:'T1',
+    id:'C0001',person:'A1',deadline:2,note:'先派本组' });
+  assert.equal(assigned.code,201);
+  const borrowed = await write('support-create',{ revision:2,day:0,action:'support',actor:'T1',
+    id:'C0001',host:'A1',person:'B1',from:0,until:3,evidence:'西渠临时人手',note:'限时借调' });
+  assert.equal(borrowed.code,201);
+  assert.equal(borrowed.body.support,'L001');
+  assert.equal(borrowed.body.scope,'repair');
+  assert.equal(borrowed.body.supporter,'B1');
+  const town = (await get('town')).body;
+  assert.equal(town.cases[0].supports[0].state,'active');
+  assert.equal(town.cases[0].supports[0].reserved,'measure');
+  const helper = (await get('field/B1')).body;
+  assert.equal(helper.work.length,1);
+  assert.equal(helper.work[0].scope,true);
+  assert.equal(helper.work[0].own,false);
+  assert.deepEqual(helper.supports.map(row => [row.id,row.state]),[['L001','active']]);
+  const host = (await get('field/A1')).body;
+  assert.equal(host.work[0].scope,false);
+  const early = await write('support-early',{ revision:3,day:0,action:'repair',actor:'A1',
+    id:'C0001',reading:18,evidence:'本组先做',note:'早于结束' });
+  assert.equal(early.code,409);
+  assert.equal(early.body.code,'support');
+  const ended = await write('support-end',{ revision:3,day:1,action:'support-end',actor:'T1',
+    id:'L001',evidence:'本组到位',note:'交回本组' });
+  assert.equal(ended.code,201);
+  assert.equal(ended.body.ended,1);
+  const late = await write('support-replay',{ revision:4,day:1,action:'repair',actor:'B1',
+    id:'C0001',reading:18,evidence:'晚到的凭据',note:'外村补交' });
+  assert.equal(late.code,409);
+  assert.equal(late.body.code,'support');
+  const delivered = await write('support-host',{ revision:4,day:1,action:'repair',actor:'A1',
+    id:'C0001',reading:18,evidence:'本组更换闸杆',note:'本组交付' });
+  assert.equal(delivered.code,201);
+  assert.equal(delivered.body.role,'caretaker');
+  assert.equal(delivered.body.support,null);
+  const detail = (await get('case?id=C0001')).body;
+  assert.equal(detail.item.attempts.length,1);
+  assert.equal(detail.item.attempts[0].actor,'A1');
+  assert.equal(detail.supports[0].state,'ended');
+  assert.equal(detail.supports[0].canRepair,false);
+}));
+
 test('抽查摘要和按需证据各自指向同一个冻结时点',async () => app(async ({ write,get,raw }) => {
   await write('visit-east-1',report);
   assert.equal((await write('initial-book',sample)).code,201);
